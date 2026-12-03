@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi plan | Vértice</title>
+<link rel="stylesheet" href="vertice.css">
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="ts" role="status"></div>
+<script type="module">
+import{auth,db,doc,getDoc,setDoc,collection,getDocs,gate,$,esc,signOut}from"./firebase.js";
+import{armar,pack,unpack}from"./plantillas.js";
+const TB=["Alimentación","Entrenamiento","Suplementos","Tips"];
+const TP=["No te saltes comidas: el plan está pensado para cubrir lo que necesitas.","Prioriza la técnica antes que el peso para evitar lesiones.","Descansa y duerme bien: ahí es donde el músculo se recupera.","Toma agua antes, durante y después de entrenar.","Anota tus pesos y repeticiones para medir tu progreso.","Si una máquina está ocupada, usa otra y deja ese ejercicio para el final."];
+const HEAD='<div class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 27 16 4l14 23h-6.5L16 15.5 8.5 27z" fill="var(--acc)"/></svg><b>VÉRTICE</b><a class="bk" href="progreso.html" style="margin-left:auto">Mi progreso</a><button class="bk" id="so">Salir</button></div><div class="kick">Entrenamiento + Alimentación + Suplementación</div><div class="brand">COACH <em>RUBÉN</em></div><div class="rule"></div><div id="c"></div>';
+const LI=s=>String(s||"").split("|").filter(Boolean).map(x=>"<li>"+esc(x)+"</li>").join("");
+let E,tab=0,until="",cad="monthly",EJ={},UID="";
+const ALT0=[["Sentadilla en máquina Smith","Sentadilla hack en máquina"],["Prensa 45°","Prensa 45° con pies bajos"],["Prensa 45° con pies altos","Hack en máquina con pies altos"],["Zancadas caminando con mancuernas","Zancadas estáticas con mancuernas"],["Extensión de cuádriceps","Extensión de cuádriceps a una pierna"],["Pantorrilla en prensa","Pantorrilla de pie"],["Pantorrilla sentada","Pantorrilla en máquina Smith"],["Press de pecho en máquina","Press de pecho con mancuernas"],["Press inclinado con mancuernas","Press inclinado en máquina"],["Fondos asistidos","Press de pecho en polea"],["Aperturas en polea","Aperturas en máquina"],["Extensión de tríceps en polea","Press francés con mancuernas"],["Jalón al pecho","Jalón con agarre cerrado"],["Remo con barra","Remo en barra T"],["Remo en máquina","Remo en polea baja"],["Remo sentada en máquina","Remo sentada en polea"],["Remo con mancuerna","Remo apoyada en banco"],["Face pull en polea","Remo al mentón en polea"],["Curl con barra Z","Curl predicador en máquina"],["Curl con mancuernas","Curl martillo con mancuernas"],["Press de hombro con mancuernas","Press de hombro en máquina"],["Elevaciones laterales en polea","Elevaciones laterales con mancuernas"],["Pájaros en banco inclinado","Pájaros en máquina"],["Crunch en polea","Elevación de piernas"],["Plancha","Plancha lateral"],["Peso muerto rumano","Peso muerto rumano con mancuernas"],["Hip thrust con barra","Hip thrust en máquina"],["Zancada búlgara con mancuernas","Zancada hacia atrás con mancuernas"],["Sentadilla sumo con mancuerna","Sentadilla goblet"],["Curl femoral acostado","Curl femoral sentada"],["Patada de glúteo en polea","Patada de glúteo en máquina"],["Abducción en máquina","Abducción en polea"]];
+const ALT={};ALT0.forEach(p=>{ALT[p[0]]=p[1];ALT[p[1]]=p[0]});
+const FW=[["Progresión","Usa el tope de repeticiones de cada rango. Deja 2 a 3 repeticiones en reserva y sube el peso cuando completes todas las series."],["Consolidación","Mantén las cargas, mejora la técnica y el control de la bajada. Sin llegar al fallo."],["Intensidad","Trabaja con más carga en la parte baja del rango. Deja 1 a 2 repeticiones en reserva; la última serie de máquina o polea, al fallo técnico."],["Descarga y evaluación","Reduce el peso un 20% y revisa tus avances con tu registro."]];
+const FM=[["Adaptación","Aprende la técnica y crea la base. Pesos moderados, sin llegar al límite."],["Volumen","Más trabajo para construir músculo. Si llegas al tope de repeticiones, sube el peso."],["Fuerza","Pesos altos y buen control. Aumenta la carga con cuidado."],["Intensidad","Ejercicios nuevos y ritmo más exigente. Termina cada serie con 1 repetición de reserva."]];
+function ciclo(){
+  const ini=E.ini?new Date(E.ini+"T00:00:00"):new Date(),hoy=new Date();let n,next;
+  if(cad==="weekly"){n=Math.max(0,Math.floor((hoy-ini)/6048e5));next=new Date(ini.getTime()+(n+1)*6048e5)}
+  else{n=Math.max(0,(hoy.getFullYear()-ini.getFullYear())*12+hoy.getMonth()-ini.getMonth()-(hoy.getDate()<ini.getDate()?1:0));next=new Date(ini);next.setMonth(ini.getMonth()+n+1)}
+  return{n,next};
+}
+function banner(){
+  const c=ciclo(),w=cad==="weekly";let f;
+  if(w){const k=c.n%8;f=FW[k<3?0:k===3?1:k<7?2:3]}else f=FM[c.n%4];
+  return'<div class="cd"><div class="mh"><b>'+(w?"Semana ":"Mes ")+(c.n+1)+" · "+f[0]+'</b></div><p class="rest" style="padding-bottom:6px">'+f[1]+'</p><p class="rest" style="padding-top:0;font-size:13px">Tu rutina cambia el '+c.next.toLocaleDateString("es-MX",{day:"numeric",month:"long"})+'. El primer ejercicio de cada día se mantiene para que midas tu progreso.</p></div>';
+}
+function vari(l){
+  if(ciclo().n%2===0)return l;
+  let primero=true;
+  return l.map(e=>{
+    if(e[0]==="Calentamiento"||/^(Cardio|Caminata|Estiramiento)/.test(e[0]))return e;
+    if(primero){primero=false;return e}
+    return ALT[e[0]]?[ALT[e[0]],e[1],e[2]]:e;
+  });
+}
+
+
+
+async function cargarEj(uid){
+  UID=uid;EJ={};
+  try{const q=await getDocs(collection(db,"progress",uid,"logs"));q.docs.forEach(d=>{const x=d.data();if(x.tipo==="ejercicio")(EJ[x.ejercicio]=EJ[x.ejercicio]||[]).push([x.fecha,x.kg])});for(const k in EJ)EJ[k].sort((a,b)=>a[0]<b[0]?-1:1)}catch(e){}
+}
+function hint(n){
+  const a=EJ[n]||[];if(!a.length)return"Anota tu peso para ver tu avance.";
+  const l=a[a.length-1];let t="Última vez: "+l[1]+" kg",r=null;
+  for(let i=a.length-2;i>=0;i--){if((new Date(l[0])-new Date(a[i][0]))/864e5>=21){r=a[i];break}}
+  if(r){const d=Math.round((l[1]-r[1])*10)/10;t+=" · hace "+Math.round((new Date(l[0])-new Date(r[0]))/6048e5)+" semanas: "+r[1]+" kg ("+(d>0?"+":"")+d+")"}
+  else if(a.length>1&&a[a.length-2][1]===l[1])t+=" · Prueba subir un poco el peso";
+  return t;
+}
+function kgRow(n){const a=EJ[n]||[];return'<div class="kgr"><input class="kg" inputmode="decimal" placeholder="kg" aria-label="Peso en kilos" data-n="'+esc(n)+'" value="'+(a.length?a[a.length-1][1]:"")+'"><small class="hn">'+hint(n)+"</small></div>"}
+function guardaKg(e){
+  const t=e.target;if(!t.classList.contains("kg"))return;
+  const v=parseFloat(String(t.value).replace(",","."));if(isNaN(v)||v<=0)return;
+  const n=t.dataset.n,f=new Date().toISOString().slice(0,10),a=EJ[n]=EJ[n]||[];
+  if(a.length&&a[a.length-1][0]===f)a[a.length-1][1]=v;else a.push([f,v]);
+  setDoc(doc(db,"progress",UID,"logs","ej_"+f+"_"+n.replace(/[^a-z0-9]/gi,"_")),{tipo:"ejercicio",fecha:f,ejercicio:n,kg:v}).catch(()=>{});
+  t.closest("li").querySelector(".hn").textContent=hint(n);
+}
+
+async function arranque(u){
+  let us={};try{const s=await getDoc(doc(db,"users",u.uid));us=s.exists()?s.data():{}}catch(e){}
+  if(us.revisar){note("Tu coach revisará tu caso","Por la información que nos diste, tu coach armará tu plan personalmente. Aparecerá aquí cuando esté listo.");return}
+  formulario(u,us);
+}
+function formulario(u,us){
+  $("c").innerHTML='<div class="cd"><div class="mh"><b>Cuéntanos de ti</b></div><div style="padding:12px 14px 14px"><p class="rest" style="padding:0 0 12px">Con estos datos armamos tu plan de entrenamiento, alimentación y suplementación.</p>'+
+  '<div class="g2"><label class="f"><span>Sexo</span><select id="fs"><option value="h">Hombre</option><option value="m">Mujer</option></select></label><label class="f"><span>Edad</span><input id="fe" inputmode="numeric" maxlength="3"></label><label class="f"><span>Peso (kg)</span><input id="fp" inputmode="decimal" maxlength="6"></label><label class="f"><span>Estatura (cm)</span><input id="fh" inputmode="numeric" maxlength="3"></label></div>'+
+  '<label class="f"><span>Objetivo</span><select id="fo"><option value="m">Aumentar masa muscular</option><option value="g">Bajar de peso</option><option value="d">Definir</option><option value="s">Mantener</option></select></label>'+
+  '<label class="f"><span>Actividad en tu día a día (sin contar el gym)</span><select id="fa"><option value="bajo">Poca: trabajo sentado</option><option value="medio" selected>Media: camino o me muevo seguido</option><option value="alto">Alta: trabajo físico</option></select></label>'+
+  '<label class="f"><span>Alergias o intolerancias (déjalo vacío si no tienes)</span><input id="fl" maxlength="80"></label>'+
+  '<label class="f" style="flex-direction:row;align-items:center;gap:10px;font-size:14px"><input type="checkbox" id="fx" style="width:20px;height:20px"><span>Estoy embarazada o en lactancia</span></label>'+
+  '<label class="f" style="flex-direction:row;align-items:center;gap:10px;font-size:14px"><input type="checkbox" id="fm" style="width:20px;height:20px"><span>Tomo medicamentos o tengo una condición médica</span></label>'+
+  '<p class="msg" id="fg" role="alert"></p><button class="sv" id="fb" style="margin-top:4px">Crear mi plan</button><p class="hn" style="margin-top:8px">Si tienes alguna de las condiciones anteriores, tu coach armará tu plan personalmente.</p></div></div>';
+  $("fb").onclick=async()=>{
+    const v=i=>$(i).value.trim(),n=i=>parseFloat(v(i).replace(",","."));
+    const d={sexo:v("fs"),edad:n("fe"),peso:n("fp"),estatura:n("fh"),obj:v("fo"),act:v("fa"),alergias:v("fl")},m=$("fg");
+    if(!(d.edad>0&&d.peso>0&&d.estatura>0)){m.textContent="Completa tu edad, peso y estatura.";return}
+    if(d.estatura<100||d.estatura>230||d.peso<30||d.peso>300||d.edad<10||d.edad>100){m.textContent="Revisa tus datos: hay un valor fuera de rango.";return}
+    const hoy=new Date().toISOString().slice(0,10),alerg=d.alergias&&!/^(ninguna?|no|n\/a|-)$/i.test(d.alergias),revisar=d.edad<18||$("fx").checked||$("fm").checked||!!alerg;
+    $("fb").disabled=true;
+    try{
+      await setDoc(doc(db,"users",u.uid),{ob:d,revisar:revisar},{merge:true});
+      await setDoc(doc(db,"progress",u.uid,"logs","cuerpo_"+hoy),{tipo:"cuerpo",fecha:hoy,peso:d.peso});
+      if(revisar){note("Tu coach revisará tu caso","Por la información que nos diste, tu coach armará tu plan personalmente. Aparecerá aquí cuando esté listo.");return}
+      const P=armar(d.obj,d.sexo,d);P.n=u.displayName||us.name||u.email||"";
+      await setDoc(doc(db,"plans",u.uid),pack(P));
+      E=P;await cargarEj(u.uid);view();
+    }catch(e){m.textContent="No se pudo crear tu plan. Intenta de nuevo.";$("fb").disabled=false}
+  };
+}
+function note(t,p){$("c").innerHTML='<div class="cd"><div class="mh"><b>'+t+'</b></div><p class="rest">'+p+'</p></div><a class="bk" href="index.html">← Rutinas gratis</a>'}
+
+function view(){
+  const d=E.d||[],k=E.k||[],m=E.m||[],w=E.w||[];
+  let h='<div class="cl"><span class="lb">Cliente</span><b class="nm">'+esc(E.n||"")+'</b><div class="dt">'+d.filter(x=>x[1]).map(x=>"<span><i>"+esc(x[0])+"</i>"+esc(x[1])+"</span>").join("")+"</div></div>";
+  if(until)h+='<p class="lb" style="margin:-6px 0 14px">Plan activo hasta '+until+"</p>";
+  h+='<div class="tabs" role="tablist">'+TB.map((n,i)=>'<button role="tab" aria-selected="'+(i===tab)+'" data-i="'+i+'">'+n+"</button>").join("")+"</div>";
+  if(tab===0){
+    h+='<div class="ks">'+k.concat([["Comidas",String(m.length)]]).map(x=>"<span><i>"+esc(x[0])+"</i><b>"+esc(x[1])+"</b></span>").join("")+"</div>";
+    m.forEach(x=>{h+='<div class="cd"><div class="mh"><b>'+esc(x[0])+"</b><span>"+esc(x[1])+'</span></div><ul class="it">'+LI(x[2])+"</ul>"+(x[3]?'<ul class="sp">'+LI(x[3])+"</ul>":"")+"</div>"});
+  }else if(tab===1){
+    h+=banner();w.forEach((x,i)=>{const ex=vari(x[2]||[]);h+='<details class="dy"'+(i===0?" open":"")+"><summary><b>"+esc(x[0])+"</b><span>"+esc(x[1]||"Descanso")+"</span></summary>"+(ex.length?"<ul>"+ex.map((e,j)=>"<li><i>"+(j+1)+"</i><span><b>"+esc(e[0])+"</b>"+(e[2]?"<small>"+esc(e[2])+"</small>":"")+"</span><em>"+esc(e[1])+"</em>"+(/^(Calentamiento|Cardio|Caminata|Estiramiento)/.test(e[0])?"":kgRow(e[0]))+"</li>").join("")+"</ul>":'<div class="rest">Día de descanso o cardio ligero.</div>')+"</details>"});
+  }else if(tab===2){
+    let any=0;m.forEach(x=>{if(x[3]){any=1;h+='<div class="cd"><div class="mh"><b>'+esc(x[0])+"</b><span>"+esc(x[1])+'</span></div><ul class="sp">'+LI(x[3])+"</ul></div>"}});
+    if(!any)h+='<div class="rest">Tu coach todavía no te asignó suplementos.</div>';
+    h+='<p class="rest">Si tienes alergias, tomas medicamentos o estás embarazada o en lactancia, avísale a tu coach antes de empezar con suplementos.</p>';
+  }else h+='<div class="cd"><ul class="it">'+(E.tp&&E.tp.length?E.tp:TP).map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul></div>";
+  h+='<p class="rest" style="text-align:center;letter-spacing:.12em;text-transform:uppercase;font-size:13px">Rodriguez · Tú eres el cambio</p>';
+  $("c").innerHTML=h;
+  document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){tab=+b.dataset.i;view()}};
+}
+
+gate($("app"),async u=>{
+  $("app").innerHTML=HEAD;
+  $("so").onclick=()=>signOut(auth);$("c").addEventListener("change",guardaKg);
+  try{const s=await getDoc(doc(db,"subscriptions",u.uid));if(s.exists()&&s.data().plan)cad=s.data().plan;if(s.exists()&&s.data().expiresAt)until=s.data().expiresAt.toDate().toLocaleDateString("es-MX",{day:"numeric",month:"long",year:"numeric"})}catch(e){}
+  try{
+    const p=await getDoc(doc(db,"plans",u.uid));
+    if(!p.exists()){await arranque(u);return}
+    E=unpack(p.data());await cargarEj(u.uid);view();
+  }catch(e){
+    note("Plan personalizado","Tu plan se activa cuando tu pago esté confirmado. Después de pagar, regresa a esta página y lo verás aquí.");
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Panel del coach | Vértice</title>
+<link rel="stylesheet" href="vertice.css">
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="ts" role="status"></div>
+<script type="module">
+import{auth,db,COACH,doc,getDoc,setDoc,collection,getDocs,Timestamp,gate,$,esc,toast,signOut}from"./firebase.js";
+const HEAD='<div class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 27 16 4l14 23h-6.5L16 15.5 8.5 27z" fill="var(--acc)"/></svg><b>VÉRTICE · COACH</b><button class="bk" id="so" style="margin-left:auto">Salir</button></div><div id="c"></div>';
+import{armar,pack,unpack}from"./plantillas.js";
+let US=[],SB={},E,cur,di=0,lo="m",lg="h";
+function plantilla(o,g){const q=armar(o,g,null);E.d[5][1]=q.d[5][1];E.k[0][1]="Por definir";E.k[1][1]="Por definir";E.m=q.m;E.tp=q.tp;E.w=q.w;E.ini=q.ini;di=0}
+const OBN2={g:"Bajar de peso",m:"Aumentar masa muscular",d:"Definir",s:"Mantener"};
+function obHtml(){const o=cur.ob;if(!o)return"";return'<h4>Formulario del cliente</h4><div class="cd"><p class="rest">'+(o.sexo==="h"?"Hombre":"Mujer")+" · "+o.edad+" años · "+o.peso+" kg · "+o.estatura+" cm · Objetivo: "+esc(OBN2[o.obj]||o.obj||"")+" · Actividad: "+esc(o.act||"")+(o.alergias?" · Alergias: "+esc(o.alergias):"")+"</p>"+(cur.revisar?'<p class="rest" style="padding-top:0;color:var(--wn)">Este caso requiere tu revisión: menor de edad, embarazo o lactancia, medicamentos, condición médica o alergias.</p>':"")+"</div>"}
+const blank=()=>({n:"",d:[["Edad",""],["Peso",""],["Estatura",""],["% de grasa",""],["Próxima cita",""],["Objetivo",""]],k:[["Calorías",""],["Proteína",""],["Agua","2.5 L"]],m:[["Desayuno","7:00","",""],["Comida","14:00","",""],["Cena","20:30","",""]],w:["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"].map(d=>[d,"",[]])});
+const on=s=>s&&s.status==="active"&&s.expiresAt&&s.expiresAt.toDate()>new Date();
+const fd=s=>s.expiresAt.toDate().toLocaleDateString("es-MX",{day:"numeric",month:"short"});
+
+
+
+
+let PR={c:[],e:{}};
+async function cargaPR(id){
+  PR={c:[],e:{}};
+  try{const q=await getDocs(collection(db,"progress",id,"logs"));q.docs.forEach(d=>{const x=d.data();if(x.tipo==="cuerpo")PR.c.push(x);else if(x.tipo==="ejercicio")(PR.e[x.ejercicio]=PR.e[x.ejercicio]||[]).push([x.fecha,x.kg])})}catch(e){}
+  PR.c.sort((a,b)=>a.fecha<b.fecha?-1:1);for(const k in PR.e)PR.e[k].sort((a,b)=>a[0]<b[0]?-1:1);
+}
+function prHtml(){
+  let h='<h4>Progreso del cliente</h4>';
+  if(!PR.c.length&&!Object.keys(PR.e).length)return h+'<p class="rest" style="padding-left:0">Todavía no ha registrado medidas ni pesos.</p>';
+  const f=x=>new Date(x+"T00:00:00").toLocaleDateString("es-MX",{day:"numeric",month:"short"});
+  if(PR.c.length){
+    const a=PR.c[0],z=PR.c[PR.c.length-1],d=(k)=>typeof a[k]==="number"&&typeof z[k]==="number"&&PR.c.length>1?" ("+(z[k]-a[k]>0?"+":"")+Math.round((z[k]-a[k])*10)/10+")":"";
+    h+='<div class="cd"><p class="rest" style="padding-bottom:4px"><b>Peso:</b> '+(z.peso||"–")+" kg"+d("peso")+(z.cintura?" · <b>Cintura:</b> "+z.cintura+" cm"+d("cintura"):"")+(z.grasa?" · <b>Grasa:</b> "+z.grasa+" %"+d("grasa"):"")+'</p><p class="rest" style="padding-top:0;font-size:13px">Cambio desde su primer registro ('+f(a.fecha)+"). Último registro: "+f(z.fecha)+".</p></div>";
+  }
+  const ej=Object.keys(PR.e).filter(k=>PR.e[k].length>=2).map(k=>{const a=PR.e[k];return[k,a[0][1],a[a.length-1][1]]}).slice(0,6);
+  if(ej.length)h+='<div class="cd"><ul class="it">'+ej.map(x=>"<li>"+esc(x[0])+": "+x[1]+" → "+x[2]+" kg</li>").join("")+"</ul></div>";
+  return h;
+}
+gate($("app"),u=>{
+  $("app").innerHTML=HEAD;$("so").onclick=()=>signOut(auth);
+  if(u.email!==COACH){$("c").innerHTML='<p class="rest">Este panel es solo para el coach. Entra con la cuenta de Google de '+COACH+'.</p>';return}
+  lista();
+});
+
+async function lista(){
+  $("c").innerHTML='<p class="rest">Cargando clientes…</p>';
+  try{
+    const a=await getDocs(collection(db,"users")),b=await getDocs(collection(db,"subscriptions"));
+    US=a.docs.map(d=>({id:d.id,...d.data()}));SB={};b.docs.forEach(d=>SB[d.id]=d.data());
+  }catch(e){$("c").innerHTML='<p class="rest">No se pudo cargar. Entra con Google usando el correo del coach.</p>';return}
+  $("c").innerHTML='<h4>Clientes ('+US.length+')</h4>'+(US.length?US.map((x,i)=>{const s=SB[x.id],a=on(s);return'<button class="rw" data-i="'+i+'"><span class="av">'+esc((x.name||x.email||"?").slice(0,2).toUpperCase())+'</span><span class="in"><b>'+esc(x.name||x.email)+'</b><small>'+esc(x.email||"")+'</small></span><span class="ch '+(x.revisar?"wn":a?"ok":"bd")+'">'+(x.revisar?"Revisar caso":a?"Activo · "+fd(s):"Sin plan")+"</span></button>"}).join(""):'<p class="rest">Todavía no hay clientes registrados.</p>');
+}
+
+async function abrir(i){
+  cur=US[i];di=0;await cargaPR(cur.id);
+  try{const p=await getDoc(doc(db,"plans",cur.id));E=p.exists()?unpack(p.data()):blank()}catch(e){E=blank()}
+  if(!E.n)E.n=cur.name||cur.email||"";
+  ed();window.scrollTo(0,0);
+}
+
+function ed(){
+  const s=SB[cur.id];
+  let h='<button class="bk" data-a="bk">← Clientes</button><h2 class="t">Plan de '+esc(E.n)+'</h2><p class="lb" style="margin-top:2px">'+esc(cur.email||"")+"</p>";
+  h+='<h4>Suscripción</h4><div class="g2"><label class="f"><span>Cobro</span><select id="sp"><option value="weekly">Semanal ($250)</option><option value="monthly">Mensual ($1,000)</option></select></label><label class="f"><span>Días de acceso</span><input id="sd" inputmode="numeric" value="7"></label></div><button class="sv" data-a="ac" style="margin-top:0">Activar suscripción</button><button class="ad" data-a="dc" style="margin-top:8px">Desactivar</button><p class="lb">'+(on(s)?"Activa hasta "+s.expiresAt.toDate().toLocaleDateString("es-MX",{day:"numeric",month:"long",year:"numeric"}):"Sin suscripción activa")+'</p><p class="lb" style="margin-top:6px">Ciclo de rutina iniciado: '+(E.ini||"sin fecha")+'. La rutina cambia sola cada '+(s&&s.plan==="weekly"?"semana":"mes")+'.</p><button class="rm" data-a="ini">Reiniciar ciclo hoy</button>';
+  h+=obHtml();
+  h+=prHtml();
+  h+='<h4>Plantilla profesional</h4><div class="g2"><label class="f"><span>Objetivo</span><select id="ob"><option value="g">Bajar de peso</option><option value="m">Aumentar masa muscular</option><option value="d">Definir</option><option value="s">Mantener</option></select></label><label class="f"><span>Cliente</span><select id="gn"><option value="h">Hombre</option><option value="m">Mujer</option></select></label></div><button class="ad" data-a="tp">Cargar plantilla completa</button><p class="rest" style="padding:0 0 8px">Carga rutina, comidas, suplementos y tips. Después ajusta calorías, porciones y ejercicios a tu cliente.</p>';
+  h+='<h4>Datos del cliente</h4><label class="f"><span>Nombre</span><input data-s="n" value="'+esc(E.n)+'"></label><div class="g2">'+E.d.map((x,i)=>'<label class="f"><span>'+esc(x[0])+'</span><input data-s="d" data-i="'+i+'" value="'+esc(x[1])+'"></label>').join("")+"</div>";
+  h+='<h4>Alimentación</h4><div class="g2">'+E.k.map((x,i)=>'<label class="f"><span>'+esc(x[0])+'</span><input data-s="k" data-i="'+i+'" value="'+esc(x[1])+'"></label>').join("")+"</div>";
+  E.m.forEach((m,i)=>{h+='<div class="cd"><div class="g2"><label class="f"><span>Comida</span><input data-s="m" data-i="'+i+'" data-f="0" value="'+esc(m[0])+'"></label><label class="f"><span>Hora</span><input data-s="m" data-i="'+i+'" data-f="1" value="'+esc(m[1])+'"></label></div><label class="f"><span>Alimentos (uno por línea)</span><textarea rows="3" data-s="m" data-i="'+i+'" data-f="2">'+esc(m[2].split("|").join("\n"))+'</textarea></label><label class="f"><span>Suplementos (uno por línea)</span><textarea rows="2" data-s="m" data-i="'+i+'" data-f="3">'+esc(m[3].split("|").join("\n"))+'</textarea></label><button class="rm" data-a="dm" data-i="'+i+'">Quitar comida</button></div>'});
+  h+='<button class="ad" data-a="am">+ Agregar comida</button>';
+  h+='<h4>Entrenamiento</h4><label class="f"><span>Día</span><select id="ds">'+E.w.map((w,i)=>'<option value="'+i+'"'+(i===di?" selected":"")+">"+esc(w[0])+" · "+esc(w[1]||"Descanso")+"</option>").join("")+'</select></label><label class="f"><span>Grupo muscular (vacío = descanso)</span><input data-s="g" value="'+esc(E.w[di][1])+'"></label>';
+  E.w[di][2].forEach((x,j)=>{h+='<div class="ex"><input data-s="w" data-i="'+j+'" data-f="0" value="'+esc(x[0])+'" aria-label="Ejercicio"><input data-s="w" data-i="'+j+'" data-f="1" value="'+esc(x[1])+'" aria-label="Series"><input data-s="w" data-i="'+j+'" data-f="2" value="'+esc(x[2]||"")+'" placeholder="Nota (opcional)" aria-label="Nota"><button class="rm" data-a="de" data-i="'+j+'">Quitar</button></div>'});
+  h+='<button class="ad" data-a="ae">+ Agregar ejercicio</button><button class="sv" data-a="sv">Guardar plan</button>';
+  $("c").innerHTML=h;
+  $("sp").value=s&&s.plan||"weekly";$("ob").value=lo;$("gn").value=lg;
+}
+
+const A=$("app");
+A.addEventListener("click",e=>{
+  const r=e.target.closest(".rw");if(r){abrir(+r.dataset.i);return}
+  const b=e.target.closest("button");if(!b||!b.dataset.a)return;
+  const a=b.dataset.a,i=+b.dataset.i;
+  if(a==="bk"){lista();return}
+  if(a==="sv"){if(!E.ini)E.ini=new Date().toISOString().slice(0,10);setDoc(doc(db,"plans",cur.id),pack(E)).then(()=>{setDoc(doc(db,"users",cur.id),{revisar:false},{merge:true}).catch(()=>{});cur.revisar=false;toast("Plan guardado. El cliente ya lo puede ver.")}).catch(()=>toast("No se pudo guardar. Entra con Google con el correo del coach."));return}
+  if(a==="ac"){const d=Math.max(1,+$("sd").value||7),v={status:"active",plan:$("sp").value,expiresAt:Timestamp.fromDate(new Date(Date.now()+d*864e5))};
+    setDoc(doc(db,"subscriptions",cur.id),v).then(()=>{SB[cur.id]=v;ed();toast("Suscripción activada")}).catch(()=>toast("No se pudo activar."));return}
+  if(a==="dc"){const v={status:"inactive",plan:$("sp").value,expiresAt:Timestamp.fromDate(new Date())};
+    setDoc(doc(db,"subscriptions",cur.id),v).then(()=>{SB[cur.id]=v;ed();toast("Suscripción desactivada")}).catch(()=>toast("No se pudo desactivar."));return}
+  if(a==="dm")E.m.splice(i,1);
+  else if(a==="am")E.m.push(["Nueva comida","","",""]);
+  else if(a==="de")E.w[di][2].splice(i,1);
+  else if(a==="ae")E.w[di][2].push(["Nuevo ejercicio","3 x 12",""]);
+  else if(a==="ini"){E.ini=new Date().toISOString().slice(0,10);toast("Ciclo reiniciado hoy. Guarda el plan para aplicarlo.")}
+  else if(a==="tp"){lo=$("ob").value;lg=$("gn").value;plantilla(lo,lg);toast("Plantilla cargada. Ajusta calorías y porciones.")}
+  ed();
+});
+A.addEventListener("input",e=>{
+  const t=e.target,s=t.dataset.s,i=+t.dataset.i,f=+t.dataset.f;if(!s)return;
+  if(s==="n")E.n=t.value;
+  else if(s==="d")E.d[i][1]=t.value;
+  else if(s==="k")E.k[i][1]=t.value;
+  else if(s==="g")E.w[di][1]=t.value;
+  else if(s==="m")E.m[i][f]=f>1?t.value.split("\n").join("|"):t.value;
+  else if(s==="w")E.w[di][2][i][f]=t.value;
+});
+A.addEventListener("change",e=>{if(e.target.id==="ob")lo=e.target.value;if(e.target.id==="gn")lg=e.target.value;if(e.target.id==="ds"){di=+e.target.value;ed()}});
+</script>
+</body>
+</html>

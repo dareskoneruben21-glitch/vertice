@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi progreso | Vértice</title>
+<link rel="stylesheet" href="vertice.css">
+<style>
+.tb{width:100%;border-collapse:collapse}.tb th,.tb td{padding:10px 12px;border-top:1px solid var(--line);text-align:left;font-size:14px}.tb th{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--mut);font-weight:400;border-top:0}
+.df{font-weight:800}.chart{width:100%;height:auto;display:block;padding:8px 10px}
+.nt{color:var(--mut);font-size:13px;margin:8px 2px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="ts" role="status"></div>
+<script type="module">
+import{auth,db,doc,setDoc,collection,getDocs,gate,$,esc,toast,signOut}from"./firebase.js";
+const MET=[["peso","Peso","kg"],["grasa","% de grasa","%"],["cintura","Cintura","cm"],["cadera","Cadera","cm"],["brazo","Brazo","cm"],["pierna","Pierna","cm"]];
+const HEAD='<div class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 27 16 4l14 23h-6.5L16 15.5 8.5 27z" fill="var(--acc)"/></svg><b>VÉRTICE</b><button class="bk" id="so" style="margin-left:auto">Salir</button></div><a class="bk" href="index.html">← Rutinas</a><h2 class="t">Mi progreso</h2><div id="c"></div>';
+let UID,CU=[],EJ={},ref="primero";
+const hoy=()=>new Date().toISOString().slice(0,10);
+const fmt=f=>new Date(f+"T00:00:00").toLocaleDateString("es-MX",{day:"numeric",month:"short"});
+const r1=n=>Math.round(n*10)/10;
+
+gate($("app"),async u=>{UID=u.uid;$("app").innerHTML=HEAD;$("so").onclick=()=>signOut(auth);await cargar();pinta()});
+
+async function cargar(){
+  CU=[];EJ={};
+  try{
+    const q=await getDocs(collection(db,"progress",UID,"logs"));
+    q.docs.forEach(d=>{const x=d.data();if(x.tipo==="cuerpo")CU.push(x);else if(x.tipo==="ejercicio")(EJ[x.ejercicio]=EJ[x.ejercicio]||[]).push([x.fecha,x.kg])});
+  }catch(e){toast("No se pudo cargar tu historial.")}
+  CU.sort((a,b)=>a.fecha<b.fecha?-1:1);
+  for(const k in EJ)EJ[k].sort((a,b)=>a[0]<b[0]?-1:1);
+}
+
+function pick(){
+  if(CU.length<2)return null;
+  if(ref==="primero")return CU[0];
+  const L=CU[CU.length-1],lim=new Date(new Date(L.fecha+"T00:00:00")-(ref==="semana"?6:27)*864e5).toISOString().slice(0,10);
+  let r=null;for(const x of CU)if(x.fecha<=lim)r=x;return r;
+}
+
+function grafica(){
+  const P=CU.filter(x=>typeof x.peso==="number");
+  if(P.length<2)return'<p class="rest">Con 2 o más registros de peso verás aquí tu gráfica.</p>';
+  const W=320,H=140,p=26,t0=new Date(P[0].fecha).getTime(),t1=new Date(P[P.length-1].fecha).getTime()||t0+1,vs=P.map(x=>x.peso),mn=Math.min(...vs),mx=Math.max(...vs),rg=(mx-mn)||1;
+  const X=x=>p+(new Date(x.fecha).getTime()-t0)/((t1-t0)||1)*(W-2*p),Y=x=>H-p-(x.peso-mn)/rg*(H-2*p);
+  return'<svg class="chart" viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Gráfica de peso"><polyline fill="none" stroke="var(--acc)" stroke-width="2.5" points="'+P.map(x=>X(x).toFixed(1)+","+Y(x).toFixed(1)).join(" ")+'"/>'+P.map(x=>'<circle cx="'+X(x).toFixed(1)+'" cy="'+Y(x).toFixed(1)+'" r="3.5" fill="var(--acc)"/>').join("")+'<text x="'+p+'" y="14" fill="#9b9ba1" font-size="11">'+mx+' kg</text><text x="'+p+'" y="'+(H-6)+'" fill="#9b9ba1" font-size="11">'+mn+' kg · '+fmt(P[0].fecha)+' a '+fmt(P[P.length-1].fecha)+"</text></svg>";
+}
+
+function pinta(){
+  const L=CU[CU.length-1],ult=L||{};
+  let h='<div class="cd"><div class="mh"><b>Registro de hoy</b><span>'+fmt(hoy())+'</span></div><div class="g2" style="margin:12px 14px 0">'+MET.map(m=>'<label class="f"><span>'+m[1]+" ("+m[2]+')</span><input id="m_'+m[0]+'" inputmode="decimal" placeholder="'+(ult[m[0]]!=null?ult[m[0]]:"")+'"></label>').join("")+'</div><div style="padding:0 14px 14px"><button class="sv" id="gd" style="margin-top:4px">Guardar registro de hoy</button><p class="nt">Pésate a la misma hora y en condiciones parecidas. El peso es obligatorio; lo demás es opcional.</p></div></div>';
+  h+='<h4>Mi avance</h4>';
+  if(CU.length<2){h+='<p class="rest" style="padding-left:0">Guarda tu primer registro hoy y otro más adelante (cada semana o cada mes) para ver la comparación.</p>'}
+  else{
+    const A=pick();
+    h+='<div class="tabs">'+[["primero","Desde el inicio"],["semana","Hace 1 semana"],["mes","Hace 1 mes"]].map(x=>'<button data-r="'+x[0]+'" aria-selected="'+(ref===x[0])+'">'+x[1]+"</button>").join("")+"</div>";
+    if(!A)h+='<p class="rest" style="padding-left:0">Todavía no hay un registro tan antiguo para comparar. Prueba con "Desde el inicio".</p>';
+    else{
+      const rows=MET.filter(m=>typeof A[m[0]]==="number"&&typeof L[m[0]]==="number").map(m=>{const d=r1(L[m[0]]-A[m[0]]);return"<tr><td>"+m[1]+"</td><td>"+A[m[0]]+"</td><td>"+L[m[0]]+'</td><td class="df">'+(d>0?"▲ +":d<0?"▼ ":"= ")+d+" "+m[2]+"</td></tr>"}).join("");
+      h+='<div class="cd"><table class="tb"><tr><th>Medida</th><th>'+fmt(A.fecha)+"</th><th>"+fmt(L.fecha)+"</th><th>Cambio</th></tr>"+rows+'</table></div><p class="nt">Si tu meta es bajar de peso, que el peso y la cintura bajen es buena señal. Si buscas ganar masa, que el peso y las medidas suban poco a poco también lo es.</p>';
+    }
+    h+='<h4>Peso en el tiempo</h4><div class="cd">'+grafica()+"</div>";
+  }
+  const ej=Object.keys(EJ).filter(k=>EJ[k].length>=2).map(k=>{const a=EJ[k];return[k,a[0][1],a[a.length-1][1],r1(a[a.length-1][1]-a[0][1])]}).sort((a,b)=>b[3]-a[3]).slice(0,8);
+  if(ej.length)h+='<h4>Mis pesos en los ejercicios</h4><div class="cd"><table class="tb"><tr><th>Ejercicio</th><th>Antes</th><th>Hoy</th><th>Cambio</th></tr>'+ej.map(x=>"<tr><td>"+esc(x[0])+"</td><td>"+x[1]+"</td><td>"+x[2]+'</td><td class="df">'+(x[3]>0?"▲ +":x[3]<0?"▼ ":"= ")+x[3]+" kg</td></tr>").join("")+"</table></div>";
+  if(CU.length)h+='<h4>Historial</h4><div class="cd"><table class="tb"><tr><th>Fecha</th><th>Peso</th><th>Cintura</th></tr>'+CU.slice().reverse().slice(0,12).map(x=>"<tr><td>"+fmt(x.fecha)+"</td><td>"+(x.peso!=null?x.peso+" kg":"–")+"</td><td>"+(x.cintura!=null?x.cintura+" cm":"–")+"</td></tr>").join("")+"</table></div>";
+  $("c").innerHTML=h;
+  $("gd").onclick=guardar;
+  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ref=b.dataset.r;pinta()});
+}
+
+async function guardar(){
+  const d={tipo:"cuerpo",fecha:hoy()};
+  MET.forEach(m=>{const v=parseFloat(String($("m_"+m[0]).value).replace(",","."));if(!isNaN(v)&&v>0)d[m[0]]=v});
+  if(typeof d.peso!=="number"){toast("Escribe tu peso para guardar.");return}
+  const ant=CU.find(x=>x.fecha===d.fecha);if(ant)MET.forEach(m=>{if(d[m[0]]==null&&ant[m[0]]!=null)d[m[0]]=ant[m[0]]});
+  try{await setDoc(doc(db,"progress",UID,"logs","cuerpo_"+d.fecha),d);await cargar();pinta();toast("Registro guardado")}
+  catch(e){toast("No se pudo guardar. Intenta de nuevo.")}
+}
+</script>
+</body>
+</html>
